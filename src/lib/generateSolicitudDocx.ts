@@ -31,8 +31,18 @@ type PhysicalRequirement = {
   hasText?: boolean
 }
 
+type RequirementRow = {
+  label: string
+  quantity: string
+  details: string
+}
+
 const TEMPLATE_URL = "/solicitud-servicios-template.docx"
 const BLANK_VALUE = "No especificado"
+const PRIMARY_FILL = "D9E2F3"
+const SECONDARY_FILL = "F4F6F8"
+const BORDER_COLOR = "9AA5B1"
+const TEXT_DARK = "1F2937"
 
 function escapeXml(value: string) {
   return value
@@ -54,21 +64,36 @@ function formatDate(value: string) {
   return `${day}/${month}/${year}`
 }
 
-function paragraphXml(text: string, options?: { bold?: boolean; center?: boolean }) {
+function paragraphXml(
+  text: string,
+  options?: {
+    bold?: boolean
+    center?: boolean
+    size?: number
+    color?: string
+    spacingAfter?: number
+    spacingBefore?: number
+  }
+) {
   const alignment = options?.center ? '<w:jc w:val="center"/>' : ""
   const bold = options?.bold ? "<w:b/>" : ""
+  const size = options?.size ?? 22
+  const color = options?.color ? `<w:color w:val="${options.color}"/>` : ""
+  const spacingAfter = options?.spacingAfter ?? 120
+  const spacingBefore = options?.spacingBefore ?? 0
 
   return `
     <w:p>
       <w:pPr>
         ${alignment}
-        <w:spacing w:after="120"/>
+        <w:spacing w:before="${spacingBefore}" w:after="${spacingAfter}"/>
       </w:pPr>
       <w:r>
         <w:rPr>
           ${bold}
-          <w:sz w:val="22"/>
-          <w:szCs w:val="22"/>
+          ${color}
+          <w:sz w:val="${size}"/>
+          <w:szCs w:val="${size}"/>
         </w:rPr>
         <w:t xml:space="preserve">${escapeXml(text)}</w:t>
       </w:r>
@@ -76,51 +101,155 @@ function paragraphXml(text: string, options?: { bold?: boolean; center?: boolean
   `
 }
 
-function fieldXml(label: string, value: string) {
+function sectionTitleXml(title: string, subtitle?: string) {
   return `
     <w:p>
       <w:pPr>
-        <w:spacing w:after="80"/>
+        <w:spacing w:before="120" w:after="100"/>
+        <w:shd w:fill="${PRIMARY_FILL}" w:val="clear"/>
+        <w:ind w:left="90" w:right="90"/>
       </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
-          <w:sz w:val="22"/>
-          <w:szCs w:val="22"/>
+          <w:color w:val="${TEXT_DARK}"/>
+          <w:sz w:val="24"/>
+          <w:szCs w:val="24"/>
         </w:rPr>
-        <w:t xml:space="preserve">${escapeXml(label)}: </w:t>
+        <w:t xml:space="preserve">${escapeXml(title)}</w:t>
       </w:r>
+    </w:p>
+    ${
+      subtitle
+        ? paragraphXml(subtitle, {
+            size: 19,
+            color: "5B6572",
+            spacingAfter: 140,
+          })
+        : ""
+    }
+  `
+}
+
+function cellParagraphXml(
+  text: string,
+  options?: { bold?: boolean; size?: number; color?: string }
+) {
+  const bold = options?.bold ? "<w:b/>" : ""
+  const size = options?.size ?? 21
+  const color = options?.color ? `<w:color w:val="${options.color}"/>` : ""
+
+  return `
+    <w:p>
+      <w:pPr>
+        <w:spacing w:after="0"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
-          <w:sz w:val="22"/>
-          <w:szCs w:val="22"/>
+          ${bold}
+          ${color}
+          <w:sz w:val="${size}"/>
+          <w:szCs w:val="${size}"/>
         </w:rPr>
-        <w:t xml:space="preserve">${escapeXml(value)}</w:t>
+        <w:t xml:space="preserve">${escapeXml(text)}</w:t>
       </w:r>
     </w:p>
   `
 }
 
-function multilineFieldXml(label: string, lines: string[]) {
+function tableCellXml({
+  content,
+  width,
+  fill,
+  bold,
+}: {
+  content: string
+  width: number
+  fill?: string
+  bold?: boolean
+}) {
   return `
-    <w:p>
-      <w:pPr>
-        <w:spacing w:after="80"/>
-      </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:sz w:val="22"/>
-          <w:szCs w:val="22"/>
-        </w:rPr>
-        <w:t>${escapeXml(label)}:</w:t>
-      </w:r>
-    </w:p>
-    ${lines.map((line) => paragraphXml(`- ${line}`)).join("")}
+    <w:tc>
+      <w:tcPr>
+        <w:tcW w:w="${width}" w:type="dxa"/>
+        <w:tcBorders>
+          <w:top w:val="single" w:sz="8" w:color="${BORDER_COLOR}"/>
+          <w:left w:val="single" w:sz="8" w:color="${BORDER_COLOR}"/>
+          <w:bottom w:val="single" w:sz="8" w:color="${BORDER_COLOR}"/>
+          <w:right w:val="single" w:sz="8" w:color="${BORDER_COLOR}"/>
+        </w:tcBorders>
+        ${fill ? `<w:shd w:fill="${fill}" w:val="clear"/>` : ""}
+        <w:tcMar>
+          <w:top w:w="120" w:type="dxa"/>
+          <w:left w:w="120" w:type="dxa"/>
+          <w:bottom w:w="120" w:type="dxa"/>
+          <w:right w:w="120" w:type="dxa"/>
+        </w:tcMar>
+        <w:vAlign w:val="center"/>
+      </w:tcPr>
+      ${
+        content.includes("<w:p")
+          ? content
+          : cellParagraphXml(content, {
+              bold,
+              color: bold ? TEXT_DARK : undefined,
+            })
+      }
+    </w:tc>
   `
 }
 
-function formatRequirementList(
+function tableXml(rows: Array<Array<{ content: string; width: number; fill?: string; bold?: boolean }>>) {
+  return `
+    <w:tbl>
+      <w:tblPr>
+        <w:tblW w:w="0" w:type="auto"/>
+        <w:tblLayout w:type="fixed"/>
+        <w:tblBorders>
+          <w:top w:val="single" w:sz="8" w:color="${BORDER_COLOR}"/>
+          <w:left w:val="single" w:sz="8" w:color="${BORDER_COLOR}"/>
+          <w:bottom w:val="single" w:sz="8" w:color="${BORDER_COLOR}"/>
+          <w:right w:val="single" w:sz="8" w:color="${BORDER_COLOR}"/>
+          <w:insideH w:val="single" w:sz="8" w:color="${BORDER_COLOR}"/>
+          <w:insideV w:val="single" w:sz="8" w:color="${BORDER_COLOR}"/>
+        </w:tblBorders>
+      </w:tblPr>
+      <w:tblGrid>
+        ${rows[0].map((cell) => `<w:gridCol w:w="${cell.width}"/>`).join("")}
+      </w:tblGrid>
+      ${rows
+        .map(
+          (row) => `
+            <w:tr>
+              ${row
+                .map((cell) =>
+                  tableCellXml({
+                    content: cell.content,
+                    width: cell.width,
+                    fill: cell.fill,
+                    bold: cell.bold,
+                  })
+                )
+                .join("")}
+            </w:tr>
+          `
+        )
+        .join("")}
+    </w:tbl>
+    ${paragraphXml("", { spacingAfter: 80 })}
+  `
+}
+
+function infoTableXml(rows: Array<[string, string]>) {
+  const tableRows = rows.map(([label, value], index) => [
+    { content: label, width: 3000, fill: index % 2 === 0 ? SECONDARY_FILL : "FFFFFF", bold: true },
+    { content: value, width: 6500, fill: "FFFFFF" },
+  ])
+
+  return tableXml(tableRows)
+}
+
+function requirementRows(
   requirements: RequirementState,
   physicalRequirements: readonly PhysicalRequirement[]
 ) {
@@ -128,24 +257,89 @@ function formatRequirementList(
     .filter((requirement) => requirements[requirement.key]?.checked)
     .map((requirement) => {
       const item = requirements[requirement.key]
-      const details: string[] = []
-
-      if (item.quantity.trim()) {
-        details.push(
-          `${requirement.quantityLabel ?? "Cantidad"}: ${item.quantity.trim()}`
-        )
+      return {
+        label: requirement.label,
+        quantity: item.quantity.trim() || "Sí",
+        details: item.details.trim() || "Solicitado sin especificación adicional",
       }
-
-      if (item.details.trim()) {
-        details.push(item.details.trim())
-      }
-
-      return details.length > 0
-        ? `${requirement.label} (${details.join(" | ")})`
-        : requirement.label
     })
 
-  return selected.length > 0 ? selected : [BLANK_VALUE]
+  return selected.length > 0
+    ? selected
+    : [
+        {
+          label: BLANK_VALUE,
+          quantity: "-",
+          details: "No se capturaron requerimientos físicos.",
+        },
+      ]
+}
+
+function requirementsTableXml(rows: RequirementRow[]) {
+  return tableXml([
+    [
+      { content: "Elemento", width: 3600, fill: PRIMARY_FILL, bold: true },
+      { content: "Cantidad / Marca", width: 1900, fill: PRIMARY_FILL, bold: true },
+      { content: "Especificación", width: 4000, fill: PRIMARY_FILL, bold: true },
+    ],
+    ...rows.map((row, index) => [
+      { content: row.label, width: 3600, fill: index % 2 === 0 ? "FFFFFF" : SECONDARY_FILL },
+      { content: row.quantity, width: 1900, fill: index % 2 === 0 ? "FFFFFF" : SECONDARY_FILL },
+      { content: row.details, width: 4000, fill: index % 2 === 0 ? "FFFFFF" : SECONDARY_FILL },
+    ]),
+  ])
+}
+
+function noteBoxXml(title: string, lines: string[]) {
+  const content = lines
+    .map((line) => cellParagraphXml(line, { size: 21 }))
+    .join("")
+
+  return tableXml([
+    [{ content: title, width: 9500, fill: PRIMARY_FILL, bold: true }],
+    [{ content, width: 9500, fill: "FFFFFF" }],
+  ])
+}
+
+function signatureTableXml() {
+  return tableXml([
+    [
+      {
+        content: `${cellParagraphXml("RECIBIÓ", { bold: true })}${paragraphXml(
+          "______________________________",
+          { center: true, spacingBefore: 200, spacingAfter: 60 }
+        )}${paragraphXml("NOMBRE, FIRMA, FECHA Y HORA", {
+          center: true,
+          size: 18,
+          spacingAfter: 40,
+        })}${paragraphXml("ADMINISTRACIÓN", {
+          center: true,
+          size: 18,
+          bold: true,
+          spacingAfter: 0,
+        })}`,
+        width: 4750,
+        fill: "FFFFFF",
+      },
+      {
+        content: `${cellParagraphXml("SOLICITANTE", { bold: true })}${paragraphXml(
+          "______________________________",
+          { center: true, spacingBefore: 200, spacingAfter: 60 }
+        )}${paragraphXml("NOMBRE Y FIRMA", {
+          center: true,
+          size: 18,
+          spacingAfter: 40,
+        })}${paragraphXml("PERSONA QUE SOLICITA", {
+          center: true,
+          size: 18,
+          bold: true,
+          spacingAfter: 0,
+        })}`,
+        width: 4750,
+        fill: "FFFFFF",
+      },
+    ],
+  ])
 }
 
 function buildDocumentXml(
@@ -171,35 +365,43 @@ function buildDocumentXml(
     : "No"
 
   const content = [
-    paragraphXml("SOLICITUD DE SERVICIOS", { bold: true, center: true }),
-    fieldXml("Área", normalizeValue(form.area)),
-    paragraphXml("DATOS DEL EVENTO", { bold: true }),
-    fieldXml("Fecha del evento", formatDate(form.eventDate)),
-    fieldXml("Hora de inicio", normalizeValue(form.startTime)),
-    fieldXml("Hora de término", normalizeValue(form.endTime)),
-    fieldXml(
-      "Nombre del evento (Interno o externo)",
-      `${normalizeValue(form.eventName)} - ${form.eventScope}`
-    ),
-    fieldXml("Lugar", normalizeValue(form.location)),
-    fieldXml("Número de personas", normalizeValue(form.attendees)),
-    fieldXml("Nombre del Responsable", normalizeValue(form.responsibleName)),
-    fieldXml("Área responsable del evento", normalizeValue(form.responsibleArea)),
-    fieldXml(
-      "Especificar si requiere acceso al estacionamiento y para cuántas personas",
-      parkingValue
-    ),
-    paragraphXml("REQUERIMIENTOS FÍSICOS", { bold: true }),
-    paragraphXml("(Seleccione la opción deseada)"),
-    fieldXml("Tipo de acomodo", setupValue),
-    multilineFieldXml(
-      "Elementos solicitados",
-      formatRequirementList(requirements, physicalRequirements)
-    ),
-    paragraphXml("REQUERIMIENTOS DE SERVICIO Y MANTENIMIENTO", { bold: true }),
-    multilineFieldXml("Especificaciones", [
-      ...normalizeValue(form.serviceSpecs).split(/\r?\n/),
+    paragraphXml("SOLICITUD DE SERVICIOS", {
+      bold: true,
+      center: true,
+      size: 28,
+      spacingAfter: 180,
+    }),
+    infoTableXml([["Área", normalizeValue(form.area)]]),
+    sectionTitleXml("DATOS DEL EVENTO"),
+    infoTableXml([
+      ["Fecha del evento", formatDate(form.eventDate)],
+      ["Hora de inicio", normalizeValue(form.startTime)],
+      ["Hora de término", normalizeValue(form.endTime)],
+      [
+        "Nombre del evento (Interno o externo)",
+        `${normalizeValue(form.eventName)} - ${form.eventScope}`,
+      ],
+      ["Lugar", normalizeValue(form.location)],
+      ["Número de personas", normalizeValue(form.attendees)],
+      ["Nombre del Responsable", normalizeValue(form.responsibleName)],
+      ["Área responsable del evento", normalizeValue(form.responsibleArea)],
+      [
+        "Estacionamiento",
+        parkingValue,
+      ],
     ]),
+    sectionTitleXml(
+      "REQUERIMIENTOS FÍSICOS",
+      "Seleccione la opción deseada."
+    ),
+    infoTableXml([["Tipo de acomodo", setupValue]]),
+    requirementsTableXml(requirementRows(requirements, physicalRequirements)),
+    sectionTitleXml("REQUERIMIENTOS DE SERVICIO Y MANTENIMIENTO"),
+    noteBoxXml(
+      "Especificaciones",
+      normalizeValue(form.serviceSpecs).split(/\r?\n/)
+    ),
+    signatureTableXml(),
   ].join("")
 
   return `${bodyOpenMatch[1]}${content}${sectPrMatch[1]}</w:body></w:document>`
