@@ -275,11 +275,11 @@ export function App() {
         </Card>
 
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid h-auto w-full grid-cols-2 rounded-2xl bg-white/80 p-2 ring-1 ring-black/8">
-            <TabsTrigger value="formulario" className="rounded-xl py-3">
+          <TabsList className="w-full rounded-2xl bg-white/80 p-2 ring-1 ring-black/8 shadow-sm mb-4 flex items-stretch h-fit!">
+            <TabsTrigger value="formulario" className="flex-1 h-full rounded-xl py-3 data-[state=active]:bg-blue-500/80 data-[state=active]:text-white">
               Formulario
             </TabsTrigger>
-            <TabsTrigger value="instrucciones" className="rounded-xl py-3">
+            <TabsTrigger value="instrucciones" className="flex-1 h-full rounded-xl py-3 data-[state=active]:bg-blue-500/80 data-[state=active]:text-white">
               Instrucciones
             </TabsTrigger>
           </TabsList>
